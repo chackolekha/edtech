@@ -72,3 +72,22 @@ class MentorBooking(Base):
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     responded_at: Mapped[datetime | None]
+    minutes_of_meeting: Mapped[str | None] = mapped_column(sa.Text)
+    mom_updated_at: Mapped[datetime | None]
+    mom_updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("users.id"))
+
+
+class MentorAction(Base):
+    """A follow-up action assigned to a student after a mentor meeting."""
+
+    __tablename__ = "mentor_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    booking_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("mentor_bookings.id"), index=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), index=True)
+    mentor_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id"), index=True)
+    action: Mapped[str] = mapped_column(sa.String(500))
+    due_at: Mapped[datetime | None]
+    is_done: Mapped[bool] = mapped_column(default=False)
+    completed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))

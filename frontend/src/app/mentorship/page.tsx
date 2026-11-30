@@ -43,6 +43,17 @@ interface Booking {
   meeting_link: string | null;
   starts_at: string;
   ends_at: string;
+  minutes_of_meeting: string | null;
+  mom_updated_at: string | null;
+  actions: MeetingAction[];
+}
+
+interface MeetingAction {
+  id: string;
+  action: string;
+  due_at: string | null;
+  is_done: boolean;
+  completed_at: string | null;
 }
 
 export default function MentorshipPage() {
@@ -55,6 +66,8 @@ export default function MentorshipPage() {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [slotForm, setSlotForm] = useState({ starts: "", ends: "" });
+  const [momForms, setMomForms] = useState<Record<string, string>>({});
+  const [actionForms, setActionForms] = useState<Record<string, { action: string; due: string }>>({});
 
   async function load() {
     const [reqs, bks] = await Promise.all([
@@ -128,6 +141,35 @@ export default function MentorshipPage() {
   async function bookingAction(id: string, action: string) {
     try {
       await api.post(`/mentor-bookings/${id}/${action}`);
+      await load();
+    } catch (e) { setError(e); }
+  }
+
+  async function saveMom(id: string) {
+    const minutes = momForms[id];
+    if (!minutes?.trim()) return;
+    try {
+      await api.put(`/mentor-bookings/${id}/mom`, { minutes_of_meeting: minutes });
+      await load();
+    } catch (e) { setError(e); }
+  }
+
+  async function addAction(id: string) {
+    const form = actionForms[id];
+    if (!form?.action.trim()) return;
+    try {
+      await api.post(`/mentor-bookings/${id}/actions`, {
+        action: form.action,
+        due_at: form.due ? new Date(form.due).toISOString() : null,
+      });
+      setActionForms((prev) => ({ ...prev, [id]: { action: "", due: "" } }));
+      await load();
+    } catch (e) { setError(e); }
+  }
+
+  async function updateAction(actionId: string, isDone: boolean) {
+    try {
+      await api.patch(`/mentor-actions/${actionId}`, { is_done: isDone });
       await load();
     } catch (e) { setError(e); }
   }
@@ -278,6 +320,111 @@ export default function MentorshipPage() {
                       href={b.meeting_link} target="_blank" rel="noreferrer">
                       Join meeting
                     </a>
+                  )}
+                  {(b.status === "confirmed" || b.status === "completed") && (
+                    <div className="mt-3 border-t border-gray-200 pt-3">
+                      <h3 className="text-sm font-semibold">Minutes of meeting</h3>
+                      {isMentor ? (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            className={`${inputCls} min-h-24`}
+                            placeholder="Record decisions, discussion points, and meeting outcomes"
+                            value={momForms[b.id] ?? b.minutes_of_meeting ?? ""}
+                            onChange={(e) =>
+                              setMomForms((prev) => ({ ...prev, [b.id]: e.target.value }))
+                            }
+                          />
+                          <button onClick={() => saveMom(b.id)} className={btnSecondary}>
+                            Save MoM
+                          </button>
+                        </div>
+                      ) : b.minutes_of_meeting ? (
+                        <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">
+                          {b.minutes_of_meeting}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-sm text-gray-500">No MoM recorded yet.</p>
+                      )}
+
+                      <h3 className="mt-4 text-sm font-semibold">Student action items</h3>
+                      {b.actions.length === 0 ? (
+                        <p className="mt-1 text-sm text-gray-500">No actions recorded.</p>
+                      ) : (
+                        <table className="mt-2 w-full border-collapse text-sm">
+                          <thead>
+                            <tr className="border-b border-gray-200 text-left text-gray-600">
+                              <th className="py-2 pr-3">Action</th>
+                              <th className="py-2 pr-3">Due</th>
+                              <th className="py-2">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {b.actions.map((action) => (
+                              <tr key={action.id} className="border-b border-gray-100">
+                                <td className="py-2 pr-3">{action.action}</td>
+                                <td className="py-2 pr-3 text-gray-600">
+                                  {action.due_at
+                                    ? new Date(action.due_at).toLocaleString()
+                                    : "No due date"}
+                                </td>
+                                <td className="py-2">
+                                  {(isStudent || isMentor) ? (
+                                    <label className="flex items-center gap-2">
+                                      <input
+                                        type="checkbox"
+                                        checked={action.is_done}
+                                        onChange={(e) =>
+                                          updateAction(action.id, e.target.checked)
+                                        }
+                                      />
+                                      {action.is_done ? "Done" : "Pending"}
+                                    </label>
+                                  ) : (
+                                    action.is_done ? "Done" : "Pending"
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+
+                      {isMentor && (
+                        <div className="mt-3 flex flex-wrap items-end gap-2">
+                          <input
+                            className={`${inputCls} max-w-md`}
+                            placeholder="Add action for the student"
+                            value={actionForms[b.id]?.action ?? ""}
+                            onChange={(e) =>
+                              setActionForms((prev) => ({
+                                ...prev,
+                                [b.id]: {
+                                  action: e.target.value,
+                                  due: prev[b.id]?.due ?? "",
+                                },
+                              }))
+                            }
+                          />
+                          <input
+                            type="datetime-local"
+                            className={inputCls}
+                            value={actionForms[b.id]?.due ?? ""}
+                            onChange={(e) =>
+                              setActionForms((prev) => ({
+                                ...prev,
+                                [b.id]: {
+                                  action: prev[b.id]?.action ?? "",
+                                  due: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <button onClick={() => addAction(b.id)} className={btnCls}>
+                            Add action
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                   <div className="mt-2 flex flex-wrap gap-2">
                     {isMentor && b.status === "pending" && (

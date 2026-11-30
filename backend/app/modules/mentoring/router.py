@@ -93,6 +93,33 @@ def no_show_booking(booking_id: uuid.UUID, user=Depends(get_current_user),
     return service.booking_out(db, service.complete_booking(db, user, booking_id, True))
 
 
+@router.put("/mentor-bookings/{booking_id}/mom", response_model=schemas.BookingOut)
+def save_meeting_mom(booking_id: uuid.UUID, body: schemas.MeetingMomIn,
+                    user=Depends(get_current_user), db: Session = Depends(get_db)):
+    return service.booking_out(
+        db, service.save_meeting_mom(db, user, booking_id, body.minutes_of_meeting)
+    )
+
+
+@router.post("/mentor-bookings/{booking_id}/actions",
+             response_model=schemas.MeetingActionOut, status_code=201)
+def add_meeting_action(booking_id: uuid.UUID, body: schemas.MeetingActionIn,
+                      user=Depends(get_current_user), db: Session = Depends(get_db)):
+    return service.add_meeting_action(
+        db, user, booking_id, body.action, body.due_at
+    )
+
+
+@router.patch("/mentor-actions/{action_id}", response_model=schemas.MeetingActionOut)
+def update_meeting_action(action_id: uuid.UUID,
+                         body: dict[str, bool],
+                         user=Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    if "is_done" not in body:
+        raise HTTPException(422, "is_done is required")
+    return service.complete_meeting_action(db, user, action_id, body["is_done"])
+
+
 @router.post("/mentor-requests", response_model=schemas.MentorRequestOut, status_code=201)
 def create_request(body: schemas.MentorRequestIn, user=Depends(get_current_user),
                    db: Session = Depends(get_db)):

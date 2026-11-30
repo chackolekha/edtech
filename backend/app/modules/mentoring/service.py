@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.enums import BookingStatus, RequestStatus, Role, VerificationStatus
 from app.modules.auth.models import User
 from app.modules.mentoring.models import (
+    MentorAction,
     MentorBooking,
     MentorRequest,
     MentorSession,
@@ -340,6 +341,66 @@ def complete_booking(db: Session, user: User, booking_id: uuid.UUID,
     return b
 
 
+def _meeting_party_or_404(db: Session, user: User, booking_id: uuid.UUID) -> MentorBooking:
+    b = _booking_or_404(db, booking_id)
+    slot = db.get(MentorSlot, b.slot_id)
+    if user.id not in (b.student_id, slot.mentor_id) and user.role != Role.admin:
+        raise HTTPException(403, "Not a party to this booking")
+    if b.status not in (BookingStatus.confirmed, BookingStatus.completed):
+        raise HTTPException(409, "Meeting has not been confirmed")
+    return b
+
+
+def save_meeting_mom(db: Session, user: User, booking_id: uuid.UUID,
+                     minutes: str) -> MentorBooking:
+    b = _meeting_party_or_404(db, user, booking_id)
+    slot = db.get(MentorSlot, b.slot_id)
+    if user.id != slot.mentor_id and user.role != Role.admin:
+        raise HTTPException(403, "Only the mentor can record the minutes")
+    b.minutes_of_meeting = minutes.strip()
+    b.mom_updated_at = datetime.now(UTC)
+    b.mom_updated_by = user.id
+    db.commit()
+    return b
+
+
+def add_meeting_action(db: Session, user: User, booking_id: uuid.UUID,
+                       action: str, due_at: datetime | None) -> MentorAction:
+    b = _meeting_party_or_404(db, user, booking_id)
+    slot = db.get(MentorSlot, b.slot_id)
+    if user.id != slot.mentor_id and user.role != Role.admin:
+        raise HTTPException(403, "Only the mentor can assign actions")
+    if due_at is not None:
+        due_at = _aware(due_at)
+    item = MentorAction(
+        booking_id=b.id,
+        student_id=b.student_id,
+        mentor_id=slot.mentor_id,
+        action=action.strip(),
+        due_at=due_at,
+    )
+    db.add(item)
+    notify(db, b.student_id, "mentor_action_assigned",
+           {"booking_id": str(b.id), "action": item.action})
+    db.commit()
+    return item
+
+
+def complete_meeting_action(db: Session, user: User, action_id: uuid.UUID,
+                            is_done: bool) -> MentorAction:
+    item = db.get(MentorAction, action_id)
+    if item is None:
+        raise HTTPException(404, "Action not found")
+    b = db.get(MentorBooking, item.booking_id)
+    slot = db.get(MentorSlot, b.slot_id)
+    if user.id not in (b.student_id, slot.mentor_id) and user.role != Role.admin:
+        raise HTTPException(403, "Not a party to this action")
+    item.is_done = is_done
+    item.completed_at = datetime.now(UTC) if is_done else None
+    db.commit()
+    return item
+
+
 def my_bookings(db: Session, user: User) -> list[MentorBooking]:
     query = select(MentorBooking).order_by(MentorBooking.created_at.desc())
     if user.role == Role.student:
@@ -357,6 +418,10 @@ def booking_out(db: Session, b: MentorBooking) -> dict:
     slot = db.get(MentorSlot, b.slot_id)
     sp = db.get(Profile, b.student_id)
     mp = db.get(Profile, slot.mentor_id)
+    actions = db.scalars(
+        select(MentorAction).where(MentorAction.booking_id == b.id)
+        .order_by(MentorAction.created_at)
+    ).all()
     return {
         "id": b.id, "slot_id": b.slot_id, "mentor_id": slot.mentor_id,
         "student_id": b.student_id,
@@ -366,4 +431,18 @@ def booking_out(db: Session, b: MentorBooking) -> dict:
         "meeting_link": b.meeting_link,
         "starts_at": slot.starts_at, "ends_at": slot.ends_at,
         "created_at": b.created_at,
+        "minutes_of_meeting": b.minutes_of_meeting,
+        "mom_updated_at": b.mom_updated_at,
+        "actions": [
+            {
+                "id": action.id,
+                "booking_id": action.booking_id,
+                "action": action.action,
+                "due_at": action.due_at,
+                "is_done": action.is_done,
+                "completed_at": action.completed_at,
+                "created_at": action.created_at,
+            }
+            for action in actions
+        ],
     }

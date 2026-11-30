@@ -43,6 +43,17 @@ class BookIn(BaseModel):
     note: str | None = None
 
 
+class MeetingActionOut(BaseModel):
+    id: uuid.UUID
+    booking_id: uuid.UUID
+    action: str
+    due_at: datetime | None
+    is_done: bool
+    completed_at: datetime | None
+    created_at: datetime
+    model_config = {"from_attributes": True}
+
+
 class BookingOut(BaseModel):
     id: uuid.UUID
     slot_id: uuid.UUID
@@ -57,6 +68,18 @@ class BookingOut(BaseModel):
     starts_at: datetime
     ends_at: datetime
     created_at: datetime
+    minutes_of_meeting: str | None = None
+    mom_updated_at: datetime | None = None
+    actions: list[MeetingActionOut] = []
+
+
+class MeetingMomIn(BaseModel):
+    minutes_of_meeting: str = Field(min_length=1, max_length=10000)
+
+
+class MeetingActionIn(BaseModel):
+    action: str = Field(min_length=1, max_length=500)
+    due_at: datetime | None = None
 
 
 class MentorRequestIn(BaseModel):

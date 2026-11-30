@@ -13,7 +13,7 @@ from app.modules.communities.models import (  # noqa: F401
     Comment, Community, CommunityMember, Post, Reaction,
 )
 from app.modules.mentoring.models import (  # noqa: F401
-    MentorBooking, MentorRequest, MentorSession, MentorSlot,
+    MentorAction, MentorBooking, MentorRequest, MentorSession, MentorSlot,
 )
 from app.modules.portfolio.models import PortfolioItem  # noqa: F401
 from app.modules.profiles.models import (  # noqa: F401

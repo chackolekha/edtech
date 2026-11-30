@@ -224,3 +224,53 @@ def test_booking_completion_rules(client, db):
     db.commit()
     r = client.post(f"{API}/mentor-bookings/{b['id']}/complete", headers=auth(mtok))
     assert r.json()["status"] == "completed"
+
+
+def test_meeting_mom_and_student_actions(client, db):
+    mtok, _ = _verified_mentor(client, db, "mom-mentor@test.com")
+    stok, _ = make_user(client, "mom-student@test.com")
+    slot = _make_slot(client, mtok)
+    booking = client.post(
+        f"{API}/mentor-slots/{slot['id']}/book",
+        headers=auth(stok),
+        json={"topic": "Career guidance"},
+    ).json()
+    client.post(
+        f"{API}/mentor-bookings/{booking['id']}/confirm",
+        headers=auth(mtok),
+    )
+
+    assert client.put(
+        f"{API}/mentor-bookings/{booking['id']}/mom",
+        headers=auth(stok),
+        json={"minutes_of_meeting": "Student cannot save MoM"},
+    ).status_code == 403
+
+    r = client.put(
+        f"{API}/mentor-bookings/{booking['id']}/mom",
+        headers=auth(mtok),
+        json={"minutes_of_meeting": "Discussed portfolio and interview preparation"},
+    )
+    assert r.status_code == 200
+    assert r.json()["minutes_of_meeting"] == "Discussed portfolio and interview preparation"
+
+    r = client.post(
+        f"{API}/mentor-bookings/{booking['id']}/actions",
+        headers=auth(mtok),
+        json={"action": "Update resume", "due_at": "2030-06-10T10:00:00Z"},
+    )
+    assert r.status_code == 201
+    action = r.json()
+    assert action["action"] == "Update resume"
+
+    mine = client.get(f"{API}/mentor-bookings/mine", headers=auth(stok)).json()
+    assert mine[0]["minutes_of_meeting"]
+    assert mine[0]["actions"][0]["action"] == "Update resume"
+
+    r = client.patch(
+        f"{API}/mentor-actions/{action['id']}",
+        headers=auth(stok),
+        json={"is_done": True},
+    )
+    assert r.status_code == 200
+    assert r.json()["is_done"] is True
